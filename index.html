@@ -34,6 +34,7 @@ body{background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"S
   <div class="max-w-5xl mx-auto">
     <div class="text-lg font-extrabold">PSR Smart Batch QR Tracker</div>
     <div class="text-xs opacity-80">PSR Toolings and Stampings Pvt. Ltd. · MIDC Bhosari, Pune</div>
+    <div id="sync" class="text-xs opacity-80"></div>
   </div>
 </header>
 <nav class="sticky top-0 z-10 noprint" style="background:var(--card);border-bottom:1px solid var(--bd)">
@@ -107,8 +108,10 @@ body{background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"S
 </main>
 
 <script>
+const DB_URL='https://psr-tracker-75e4c-default-rtdb.asia-southeast1.firebasedatabase.app/'; // PASTE YOUR FIREBASE REALTIME DATABASE URL HERE, e.g. https://psr-tracker-default-rtdb.firebaseio.com
 const KEY='psr_batches_v1';
 let batches=[],curCard=null,curSel=null;
+const setSync=t=>{const e=document.getElementById('sync');if(e)e.textContent=t};
 const STAGES=['Raw Material Lead','Operations Lead','Quality Check Lead','Dispatch Lead'];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -116,8 +119,31 @@ const fmt=ts=>new Date(ts).toLocaleString('en-IN',{day:'2-digit',month:'short',y
 const fd=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'-';
 const iso=d=>d.toISOString().slice(0,10);
 
-function load(){try{const r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return null}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(batches))}catch(e){}}
+function lsLoad(){try{const r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return null}
+function lsSave(){try{localStorage.setItem(KEY,JSON.stringify(batches))}catch(e){}}
+const base=()=>DB_URL.replace(/\/+$/,'');
+const norm=b=>{b.stages=[0,1,2,3].map(i=>(b.stages&&b.stages[i])||null);b.ops=b.ops||[];b.created=b.created||0;return b};
+async function refresh(){
+  if(!base()){const r=lsLoad();if(r)batches=r;setSync('Local mode (this device only)');return true}
+  try{
+    const r=await fetch(base()+'/batches.json');if(!r.ok)throw 0;
+    const o=await r.json();
+    batches=o?Object.values(o).map(norm).sort((a,b)=>b.created-a.created):[];
+    setSync('● Live – shared database');return true;
+  }catch(e){setSync('⚠ Offline – cannot reach database');return false}
+}
+async function saveBatch(b){
+  lsSave();
+  if(!base())return;
+  try{const r=await fetch(base()+'/batches/'+encodeURIComponent(b.id)+'.json',{method:'PUT',body:JSON.stringify(b)});if(!r.ok)throw 0}
+  catch(e){alert('Could not save to the shared database. Check internet / database rules.')}
+}
+async function saveStage(b,i){
+  lsSave();
+  if(!base())return true;
+  try{const r=await fetch(base()+'/batches/'+encodeURIComponent(b.id)+'/stages/'+i+'.json',{method:'PUT',body:JSON.stringify(b.stages[i])});if(!r.ok)throw 0;return true}
+  catch(e){alert('Could not save sign-off. Check internet and try again.');return false}
+}
 function seed(){
   const t=Date.now(),h=3600e3,ap=(n,m,ts)=>({status:'approved',name:n,remarks:m,ts});
   return [
@@ -143,13 +169,15 @@ function showTab(n){
   if(n===2)renderTable();
   window.scrollTo(0,0);
 }
-function createBatch(e){
+async function createBatch(e){
   e.preventDefault();
+  await refresh();
+  if(batches.some(x=>x.id===$('bid').value))$('bid').value=nextId($('edate').value);
   const ops=$('ops').value.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
   const b={id:$('bid').value,purpose:$('purpose').value.trim(),customer:$('cust').value.trim(),part:$('part').value.trim(),
-    nops:+$('nops').value,ops,entry:$('edate').value,delivery:$('ddate').value,stages:[null,null,null,null]};
+    nops:+$('nops').value,ops,entry:$('edate').value,delivery:$('ddate').value,stages:[null,null,null,null],created:Date.now()};
   if(b.delivery<b.entry){alert('Delivery date cannot be before entry date.');return}
-  batches.unshift(b);save();showCard(b);
+  batches.unshift(b);await saveBatch(b);showCard(b);
   $('f').reset();$('edate').value=iso(new Date());$('nops').value=4;$('bid').value=nextId($('edate').value);
 }
 function batchUrl(id){return location.origin+location.pathname+'?batch='+encodeURIComponent(id)}
@@ -205,22 +233,31 @@ function renderDetail(){
   });
   box.innerHTML=h;
 }
-function sign(i,st){
-  const b=batches.find(x=>x.id===curSel);if(!b)return;
-  if(i>0&&!(b.stages[i-1]&&b.stages[i-1].status==='approved')){alert('Poka-Yoke: previous stage must be approved first.');return}
-  const name=$('n'+i).value.trim();
-  if(!name){alert('Please enter the Lead Name.');$('n'+i).focus();return}
-  b.stages[i]={status:st,name,remarks:$('r'+i).value.trim(),ts:Date.now()};
-  save();renderTable();renderDetail();
+async function sign(i,st){
+  const nEl=$('n'+i),name=nEl.value.trim(),rem=$('r'+i).value.trim();
+  if(!name){alert('Please enter the Lead Name.');nEl.focus();return}
+  const id=curSel;await refresh();
+  const b=batches.find(x=>x.id===id);if(!b)return;
+  if(i>0&&!(b.stages[i-1]&&b.stages[i-1].status==='approved')){alert('Poka-Yoke: previous stage must be approved first.');renderTable();renderDetail();return}
+  if(b.stages[i]&&b.stages[i].status==='approved'){alert('This stage was already approved.');renderDetail();return}
+  b.stages[i]={status:st,name,remarks:rem,ts:Date.now()};
+  await saveStage(b,i);renderTable();renderDetail();
 }
-function init(){
-  batches=load()||seed();if(!load())save();
+async function init(){
+  const ok=await refresh();
+  if(ok&&!batches.length){batches=seed().map((b,i)=>(b.created=Date.now()-i,b));for(const b of batches)await saveBatch(b)}
   $('edate').value=iso(new Date());
   $('edate').addEventListener('change',()=>{$('bid').value=nextId($('edate').value)});
   $('bid').value=nextId($('edate').value);
   renderTable();
   const p=new URLSearchParams(location.search).get('batch')||(location.hash.startsWith('#PSR-')?location.hash.slice(1):null);
   if(p)openBatch(p);
+  setInterval(async()=>{
+    if(!base())return;
+    await refresh();renderTable();
+    const d=$('detail');
+    if(curSel&&!d.classList.contains('hidden')&&![...d.querySelectorAll('input')].some(x=>x.value))renderDetail();
+  },10000);
 }
 init();
 </script>
