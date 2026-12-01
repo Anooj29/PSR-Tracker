@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PSR Smart Batch QR Tracker</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f1f5f9;--card:#fff;--tx:#0f172a;--mut:#64748b;--bd:#cbd5e1;--inp:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--card:#162033;--tx:#e8eef8;--mut:#94a3b8;--bd:#2c3b57;--inp:#0f1a2d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b1220;--card:#162033;--tx:#e8eef8;--mut:#94a3b8;--bd:#2c3b57;--inp:#0f1a2d;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+.inp{width:100%;background:var(--inp);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:9px 10px;font-size:15px}
+.inp:disabled{opacity:.6}
+.lbl{font-size:12px;font-weight:600;color:var(--mut);display:block;margin-bottom:3px}
+.mut{color:var(--mut)}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.b-g{background:#16a34a;color:#fff}.b-y{background:#facc15;color:#422006}.b-r{background:#dc2626;color:#fff}.b-n{background:#94a3b8;color:#fff}
+.tab{flex:1;padding:11px 8px;font-weight:700;font-size:14px;border-bottom:3px solid transparent;color:var(--mut)}
+.tab.on{color:#2563eb;border-color:#2563eb}
+.btn{border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.stage{border:1px solid var(--bd);border-radius:12px;padding:12px;margin-top:10px}
+.scroll{overflow-x:auto}
+#qrbox img,#qrbox canvas{background:#fff;padding:6px;border-radius:6px}
+@media print{body *{visibility:hidden}#traveler,#traveler *{visibility:visible}#traveler{position:absolute;left:0;top:0;width:100%;background:#fff!important;color:#000!important;border:2px solid #000}.noprint{display:none!important}}
+</style>
+</head>
+<body>
+<header class="px-4 py-3 text-white" style="background:#1e3a8a">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-lg font-extrabold">PSR Smart Batch QR Tracker</div>
+    <div class="text-xs opacity-80">PSR Toolings and Stampings Pvt. Ltd. · MIDC Bhosari, Pune</div>
+  </div>
+</header>
+<nav class="sticky top-0 z-10 noprint" style="background:var(--card);border-bottom:1px solid var(--bd)">
+  <div class="max-w-5xl mx-auto flex">
+    <button class="tab on" id="t1" onclick="showTab(1)">① Create Batch &amp; QR</button>
+    <button class="tab" id="t2" onclick="showTab(2)">② Scan / Approvals &amp; Dashboard</button>
+  </div>
+</nav>
+
+<main class="max-w-5xl mx-auto p-3 sm:p-4">
+<!-- TAB 1 -->
+<section id="p1">
+  <div class="grid md:grid-cols-2 gap-4">
+    <form id="f" class="card noprint grid gap-3" onsubmit="createBatch(event)">
+      <h2 class="font-bold text-base">New Batch</h2>
+      <div><label class="lbl">Batch ID (auto)</label><input id="bid" class="inp" readonly></div>
+      <div><label class="lbl">Purpose / Why Taken (PO # &amp; schedule)</label><input id="purpose" class="inp" required placeholder="PO# 4500123 – 500 pcs by 20-Dec"></div>
+      <div><label class="lbl">Customer Company</label><input id="cust" class="inp" required placeholder="e.g. Tata Motors"></div>
+      <div><label class="lbl">Product / Part Name</label><input id="part" class="inp" required placeholder="e.g. Chassis Cross Member"></div>
+      <div><label class="lbl">Number of Operations</label><input id="nops" type="number" min="1" max="30" class="inp" required value="4"></div>
+      <div><label class="lbl">List of Operations (comma separated)</label><textarea id="ops" class="inp" rows="2" required>Blanking, 600T Forming, Piercing, Trimming</textarea></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="lbl">Entry Date</label><input id="edate" type="date" class="inp" required></div>
+        <div><label class="lbl">Delivery Date</label><input id="ddate" type="date" class="inp" required></div>
+      </div>
+      <button class="btn" style="background:#2563eb">Save Batch &amp; Generate QR</button>
+    </form>
+
+    <div id="travWrap">
+      <div class="card mut text-sm" id="travEmpty">The Batch Traveler Card with its QR code will appear here after you save a batch.</div>
+      <div id="traveler" class="card hidden">
+        <div class="flex items-start justify-between gap-2 pb-2" style="border-bottom:2px solid var(--tx)">
+          <div><div class="font-extrabold">PSR Toolings and Stampings Pvt. Ltd.</div><div class="text-xs mut">MIDC Bhosari, Pune · Batch Traveler Card</div></div>
+          <div class="text-right"><div class="text-xs mut">Batch ID</div><div id="cId" class="font-extrabold text-lg"></div></div>
+        </div>
+        <div class="flex gap-3 mt-3 flex-wrap sm:flex-nowrap">
+          <div id="qrbox" class="shrink-0 mx-auto"></div>
+          <div id="cInfo" class="text-sm grid gap-1 min-w-0"></div>
+        </div>
+        <div class="mt-3 text-xs mut">Scan QR to open this batch and sign off stages in sequence: Raw Material → Operations → Quality → Dispatch.</div>
+        <div id="cLink" class="text-xs break-all mt-1 mut"></div>
+        <div class="grid grid-cols-4 gap-1 mt-3 text-center text-xs">
+          <div class="p-2" style="border:1px dashed var(--bd)">Raw Material<br><br>_____</div><div class="p-2" style="border:1px dashed var(--bd)">Operations<br><br>_____</div><div class="p-2" style="border:1px dashed var(--bd)">Quality<br><br>_____</div><div class="p-2" style="border:1px dashed var(--bd)">Dispatch<br><br>_____</div>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-3 noprint hidden" id="travBtns">
+        <button class="btn flex-1" style="background:#0f766e" onclick="window.print()">Download / Print QR Card</button>
+        <button class="btn flex-1" style="background:#475569" onclick="openBatch(curCard)">Open in Tracker</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 2 -->
+<section id="p2" class="hidden">
+  <div class="card">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 class="font-bold text-base">Live Dashboard</h2>
+      <div id="counts" class="flex gap-1 flex-wrap"></div>
+    </div>
+    <input id="search" class="inp mb-3" placeholder="Search by Batch ID, customer, part…" oninput="renderTable()">
+    <div class="scroll">
+      <table class="w-full text-sm" style="min-width:560px">
+        <thead><tr class="text-left mut text-xs"><th class="py-1">Batch</th><th>Customer / Part</th><th>Delivery</th><th>Progress</th><th>Status</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div id="detail" class="card mt-4 hidden"></div>
+</section>
+</main>
+
+<script>
+const KEY='psr_batches_v1';
+let batches=[],curCard=null,curSel=null;
+const STAGES=['Raw Material Lead','Operations Lead','Quality Check Lead','Dispatch Lead'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=ts=>new Date(ts).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});
+const fd=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'-';
+const iso=d=>d.toISOString().slice(0,10);
+
+function load(){try{const r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return null}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(batches))}catch(e){}}
+function seed(){
+  const t=Date.now(),h=3600e3,ap=(n,m,ts)=>({status:'approved',name:n,remarks:m,ts});
+  return [
+   {id:'PSR-2612-01',purpose:'PO# 4500781 – 800 pcs, Sch. 18-Dec',customer:'Tata Motors',part:'Chassis Cross Member',nops:4,ops:['Blanking','600T Forming','Piercing','Trimming'],entry:'2026-11-28',delivery:'2026-12-18',
+    stages:[ap('R. Patil','Coil 2.5mm HR received, OK',t-30*h),ap('S. Kulkarni','Forming complete, die trial OK',t-6*h),null,null]},
+   {id:'PSR-2612-02',purpose:'PO# 7700342 – 1200 pcs, Sch. 22-Dec',customer:'Bajaj Auto',part:'Engine Mounting Bracket',nops:3,ops:['Blanking','Progressive Press','Deburring'],entry:'2026-11-30',delivery:'2026-12-22',
+    stages:[ap('R. Patil','Material OK',t-20*h),{status:'hold',name:'S. Kulkarni',remarks:'Burr on hole edge, die correction pending',ts:t-2*h},null,null]}
+  ];
+}
+function status(b){
+  if(b.stages.some(s=>s&&s.status==='hold'))return['Hold','b-r'];
+  if(b.stages.every(s=>s&&s.status==='approved'))return['Ready to Dispatch','b-g'];
+  return['In Process','b-y'];
+}
+function nextId(entry){
+  const d=entry?new Date(entry+'T00:00:00'):new Date();
+  const p='PSR-'+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+'-';
+  const n=batches.filter(b=>b.id.startsWith(p)).length+1;
+  return p+String(n).padStart(2,'0');
+}
+function showTab(n){
+  [1,2].forEach(i=>{$('p'+i).classList.toggle('hidden',i!==n);$('t'+i).classList.toggle('on',i===n)});
+  if(n===2)renderTable();
+  window.scrollTo(0,0);
+}
+function createBatch(e){
+  e.preventDefault();
+  const ops=$('ops').value.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
+  const b={id:$('bid').value,purpose:$('purpose').value.trim(),customer:$('cust').value.trim(),part:$('part').value.trim(),
+    nops:+$('nops').value,ops,entry:$('edate').value,delivery:$('ddate').value,stages:[null,null,null,null]};
+  if(b.delivery<b.entry){alert('Delivery date cannot be before entry date.');return}
+  batches.unshift(b);save();showCard(b);
+  $('f').reset();$('edate').value=iso(new Date());$('nops').value=4;$('bid').value=nextId($('edate').value);
+}
+function batchUrl(id){return location.origin+location.pathname+'?batch='+encodeURIComponent(id)}
+function showCard(b){
+  curCard=b.id;
+  $('travEmpty').classList.add('hidden');$('traveler').classList.remove('hidden');$('travBtns').classList.remove('hidden');
+  $('cId').textContent=b.id;
+  const row=(k,v)=>`<div><span class="mut">${k}:</span> <b>${esc(v)}</b></div>`;
+  $('cInfo').innerHTML=row('Customer',b.customer)+row('Part',b.part)+row('Purpose',b.purpose)+row('Operations ('+b.nops+')',b.ops.join(' → '))+row('Entry',fd(b.entry))+row('Delivery',fd(b.delivery));
+  const url=batchUrl(b.id);$('cLink').textContent=url;
+  $('qrbox').innerHTML='';
+  try{new QRCode($('qrbox'),{text:url,width:150,height:150,correctLevel:QRCode.CorrectLevel.M})}catch(e){$('qrbox').textContent='QR library failed to load'}
+  $('traveler').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderTable(){
+  const q=$('search').value.toLowerCase();
+  const list=batches.filter(b=>(b.id+b.customer+b.part+b.purpose).toLowerCase().includes(q));
+  const c={g:0,y:0,r:0};batches.forEach(b=>{const s=status(b)[1];c[s==='b-g'?'g':s==='b-y'?'y':'r']++});
+  $('counts').innerHTML=`<span class="badge b-g">${c.g} Ready</span><span class="badge b-y">${c.y} In Process</span><span class="badge b-r">${c.r} Hold</span>`;
+  $('tbody').innerHTML=list.length?list.map(b=>{
+    const [l,k]=status(b),done=b.stages.filter(s=>s&&s.status==='approved').length;
+    return `<tr class="cursor-pointer" style="border-top:1px solid var(--bd);${curSel===b.id?'background:rgba(37,99,235,.12)':''}" onclick="openBatch('${esc(b.id)}')">
+     <td class="py-2 font-bold">${esc(b.id)}</td><td>${esc(b.customer)}<div class="text-xs mut">${esc(b.part)}</div></td><td>${fd(b.delivery)}</td><td>${done}/4</td><td><span class="badge ${k}">${l}</span></td></tr>`}).join('')
+    :'<tr><td colspan="5" class="py-4 text-center mut">No batches found</td></tr>';
+}
+function openBatch(id){
+  const b=batches.find(x=>x.id===id);
+  if(!b){showTab(2);alert('Batch '+id+' was not found on this device.');return}
+  curSel=id;showTab(2);renderTable();renderDetail();
+  $('detail').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderDetail(){
+  const b=batches.find(x=>x.id===curSel);if(!b)return;
+  const [l,k]=status(b),box=$('detail');box.classList.remove('hidden');
+  const row=(a,v)=>`<div><span class="mut">${a}:</span> <b>${esc(v)}</b></div>`;
+  let h=`<div class="flex justify-between items-start gap-2 flex-wrap"><div><div class="text-xs mut">Batch</div><div class="text-xl font-extrabold">${esc(b.id)}</div></div><span class="badge ${k}" style="font-size:14px;padding:5px 14px">${l}</span></div>
+   <div class="grid sm:grid-cols-2 gap-1 text-sm mt-2">${row('Customer',b.customer)}${row('Part',b.part)}${row('Purpose',b.purpose)}${row('Operations ('+b.nops+')',b.ops.join(' → '))}${row('Entry',fd(b.entry))}${row('Delivery',fd(b.delivery))}</div>
+   <h3 class="font-bold mt-4">Sequential Approval Workflow (Poka-Yoke)</h3>`;
+  STAGES.forEach((nm,i)=>{
+    const s=b.stages[i],prev=i===0||(b.stages[i-1]&&b.stages[i-1].status==='approved');
+    const locked=!prev,done=s&&s.status==='approved';
+    const bd=done?['Approved','b-g']:s&&s.status==='hold'?['Hold','b-r']:locked?['Locked','b-n']:['Pending','b-y'];
+    h+=`<div class="stage"><div class="flex justify-between items-center gap-2"><div class="font-bold">Stage ${i+1}: ${nm}</div><span class="badge ${bd[1]}">${locked?'🔒 ':''}${bd[0]}</span></div>`;
+    if(done){
+      h+=`<div class="text-sm mt-2">✅ Signed by <b>${esc(s.name)}</b> · ${fmt(s.ts)}${s.remarks?`<div class="mut">Remarks: ${esc(s.remarks)}</div>`:''}</div>`;
+    }else{
+      if(s)h+=`<div class="text-sm mt-2" style="color:#dc2626">⛔ Hold by <b>${esc(s.name)}</b> · ${fmt(s.ts)}${s.remarks?` — ${esc(s.remarks)}`:''}</div>`;
+      if(locked)h+=`<div class="text-sm mt-2 mut">Locked until Stage ${i} (${STAGES[i-1]}) is approved.</div>`;
+      h+=`<div class="grid gap-2 mt-2"><input id="n${i}" class="inp" placeholder="Lead name" ${locked?'disabled':''}><input id="r${i}" class="inp" placeholder="Remarks (optional)" ${locked?'disabled':''}>
+      <div class="grid grid-cols-2 gap-2"><button class="btn" style="background:#16a34a" ${locked?'disabled':''} onclick="sign(${i},'approved')">Approve (Received &amp; Part OK)</button><button class="btn" style="background:#dc2626" ${locked?'disabled':''} onclick="sign(${i},'hold')">Hold (Issue)</button></div></div>`;
+    }
+    h+='</div>';
+  });
+  box.innerHTML=h;
+}
+function sign(i,st){
+  const b=batches.find(x=>x.id===curSel);if(!b)return;
+  if(i>0&&!(b.stages[i-1]&&b.stages[i-1].status==='approved')){alert('Poka-Yoke: previous stage must be approved first.');return}
+  const name=$('n'+i).value.trim();
+  if(!name){alert('Please enter the Lead Name.');$('n'+i).focus();return}
+  b.stages[i]={status:st,name,remarks:$('r'+i).value.trim(),ts:Date.now()};
+  save();renderTable();renderDetail();
+}
+function init(){
+  batches=load()||seed();if(!load())save();
+  $('edate').value=iso(new Date());
+  $('edate').addEventListener('change',()=>{$('bid').value=nextId($('edate').value)});
+  $('bid').value=nextId($('edate').value);
+  renderTable();
+  const p=new URLSearchParams(location.search).get('batch')||(location.hash.startsWith('#PSR-')?location.hash.slice(1):null);
+  if(p)openBatch(p);
+}
+init();
+</script>
+</body>
+</html>
